@@ -3,7 +3,7 @@
 
 # VapC20 De Novo Binder Design (`Rv2549c` / `Rv2550c`)
 
-결핵균(*Mycobacterium tuberculosis*) 제2형 독소–항독소(TA) 시스템 **VapBC20**에서 촉매 활성 부위(`Asp5, Glu43, Asp98, Asp117`)와 23S rRNA SRL 결합면(`avoid_all` 60개 잔기)을 피하면서, 자연계 항독소 **VapB20** 결합만 입체적으로 차단하는 **전략 A-1(외곽 차단)** *in silico* 설계·검증 저장소입니다.
+결핵균(*Mycobacterium tuberculosis*) 제2형 독소–항독소(TA) 시스템 **VapBC20**에서 촉매 활성 부위(`Asp5, Glu43, Asp98, Asp117`)와 23S rRNA SRL 결합면(`avoid_all` 60개 잔기)을 피하면서, 자연계 항독소 **VapB20** 결합만 입체적으로 차단하는 **전략 (외곽 차단)** *in silico* 설계·검증 저장소입니다.
 
 ## Repository Structure
 
