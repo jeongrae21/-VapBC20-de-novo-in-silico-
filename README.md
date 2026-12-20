@@ -17,7 +17,6 @@ vapc20-binder-design/
 │   ├── 02_filter_rfdiffusion_backbones.pml # 5WZF 동종이합체 충돌 및 65개 백본 일괄 필터링
 │   ├── 03_verify_af3_poses.pml            # AF3 2자 재예측 poseR·충돌·미세 원자쌍 검증
 │   ├── 04_run_prodigy_batch.bat           # Windows PRODIGY 일괄 실행 배치 스크립트
-│   ├── 05_make_sim_mst_csv.py             # PRODIGY Kd 기반 가상 MST 1:1 CSV 생성기
 │   ├── check_step2.py                     # (로컬 추가) Step 2 오브젝트·서열·pLDDT 점검
 │   ├── relax_openmm.py                    # (로컬 추가) OpenMM CPU 에너지 최소화
 │   └── analyze_vapbc20.py                 # (로컬 추가) 보고서용 통계·시각화 스크립트
