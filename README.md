@@ -521,3 +521,520 @@ report_pairs("tight_0001_id8 vs avoid_all", "af_tight_0001_id8 and chain B and p
 report_pairs("tight_0001_id4 W36 vs vapc", "af_tight_0001_id4 and chain B and resi 36 and not elem H", "af_tight_0001_id4 and chain A and polymer.protein and not elem H", 5.0)
 python end
 
+"""
+PRODIGY Kd 비교 시각화 (파스텔 스타일)
+
+입력 : PRODIGY_Kd_comparison.csv  (스크립트와 같은 폴더, 또는 첫 번째 인자로 경로 지정)
+출력 : figures/PRODIGY_Kd_chart.png, figures/PRODIGY_Kd_table.png
+
+실행 : python plot_prodigy_kd.py
+       python plot_prodigy_kd.py C:\\경로\\PRODIGY_Kd_comparison.csv
+"""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib import font_manager
+from matplotlib.patches import Patch
+from matplotlib.ticker import FuncFormatter
+
+# ------------------------------------------------------------------ 스타일
+C = {
+    "blue": "#A8D0F0", "blue_l": "#D6E9F8",
+    "pink": "#F7B6C8", "pink_l": "#FBDCE5",
+    "green": "#B5E3C4", "green_l": "#DDF3E4",
+    "header": "#E6DFF5", "row_a": "#FAF8FD", "row_b": "#F1EEF8",
+    "text": "#4A4A5A", "grid": "#E4E4EC",
+}
+
+
+def setup_style():
+    candidates = ["Malgun Gothic", "AppleGothic", "NanumGothic",
+                  "Noto Sans CJK KR", "Noto Sans KR"]
+    available = {f.name for f in font_manager.fontManager.ttflist}
+    for name in candidates:
+        if name in available:
+            plt.rcParams["font.family"] = name
+            break
+    plt.rcParams.update({
+        "axes.unicode_minus": False,
+        "text.color": C["text"], "axes.labelcolor": C["text"],
+        "xtick.color": C["text"], "ytick.color": C["text"],
+        "axes.edgecolor": C["grid"], "figure.facecolor": "white",
+    })
+
+
+def render_table(cell_text, col_labels, path, figsize, col_widths=None,
+                 cell_colors=None, font_size=11):
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.axis("off")
+    tbl = ax.table(cellText=cell_text, colLabels=col_labels, cellLoc="center",
+                   loc="center", colWidths=col_widths)
+    tbl.auto_set_font_size(False)
+    tbl.set_fontsize(font_size)
+    tbl.scale(1, 2.2)
+    for (r, c), cell in tbl.get_celld().items():
+        cell.set_edgecolor("white")
+        cell.set_linewidth(2)
+        if r == 0:
+            cell.set_facecolor(C["header"])
+            cell.set_text_props(weight="bold", color=C["text"])
+        else:
+            if cell_colors is not None:
+                cell.set_facecolor(cell_colors[r - 1][c])
+            else:
+                cell.set_facecolor(C["row_a"] if r % 2 else C["row_b"])
+            cell.set_text_props(color=C["text"])
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+# ------------------------------------------------------------------ 데이터
+def kd_to_text(kd):
+    """M 단위 값을 nM / µM / mM 표기로 변환."""
+    for unit, scale in (("mM", 1e-3), ("µM", 1e-6), ("nM", 1e-9)):
+        if kd >= scale:
+            return f"{kd / scale:g} {unit}"
+    return f"{kd:.1e} M"
+
+
+def short_label(name):
+    if name.startswith("baseline"):
+        return "Baseline\n(VapBC20, relaxed)"
+    name = name.replace("id4_", "")
+    if name.endswith("_relaxed"):
+        return name[: -len("_relaxed")] + "\n(relaxed)"
+    return name
+
+
+def main():
+    setup_style()
+    here = Path(__file__).resolve().parent
+    csv_path = Path(sys.argv[1]) if len(sys.argv) > 1 else here / "PRODIGY_Kd_comparison.csv"
+    out_dir = csv_path.resolve().parent / "figures"
+    out_dir.mkdir(exist_ok=True)
+
+    df = pd.read_csv(csv_path, encoding="utf-8-sig")
+    fold_col = [c for c in df.columns if "대비 배수" in c][0]
+    df["label"] = df["모델명"].map(short_label)
+
+    # 색상: 변이 전=파랑, 변이 후=분홍, 기준=초록 / 완화 후는 연한 색 + 빗금
+    colors, hatches = [], []
+    for _, r in df.iterrows():
+        relaxed = r["완화 여부"] == "완화 후"
+        if r["변이 여부"] == "변이 전":
+            colors.append(C["blue_l"] if relaxed else C["blue"])
+        elif r["변이 여부"] == "변이 후":
+            colors.append(C["pink_l"] if relaxed else C["pink"])
+        else:
+            colors.append(C["green"])
+        hatches.append("///" if relaxed and not r["모델명"].startswith("baseline") else "")
+
+    # ------------------------------------------------------------ 막대그래프
+    fig, ax = plt.subplots(figsize=(10.5, 5.6))
+    xmin, xmax = 1e-10, 2e-3
+    y = np.arange(len(df))
+    ax.barh(y, df["Kd (M)"] - xmin, left=xmin, color=colors, height=0.62,
+            edgecolor="white", linewidth=1.5)
+    for yi, h, col in zip(y, hatches, colors):
+        if h:
+            ax.barh(yi, df["Kd (M)"].iloc[yi] - xmin, left=xmin, height=0.62,
+                    facecolor="none", edgecolor="white", hatch=h, linewidth=0)
+
+    ax.set_xscale("log")
+    ax.set_xlim(xmin, xmax)
+    ax.set_yticks(y)
+    ax.set_yticklabels(df["label"], fontsize=11)
+    ax.invert_yaxis()
+    ax.xaxis.set_major_formatter(
+        FuncFormatter(lambda v, _: kd_to_text(v) if v >= 9e-10 else ""))
+    ax.set_xlabel("예측 Kd (로그 스케일)  ·  값이 낮을수록 결합이 강함", fontsize=11)
+    ax.grid(axis="x", color=C["grid"], linewidth=1)
+    ax.set_axisbelow(True)
+    for s in ("top", "right", "left"):
+        ax.spines[s].set_visible(False)
+    ax.tick_params(axis="y", length=0)
+
+    for yi, (kd, fold, txt) in enumerate(zip(df["Kd (M)"], df[fold_col], df["Kd (단위 표기)"])):
+        note = "기준 (1×)" if np.isclose(fold, 1.0) else f"{txt}   ({fold:,.0f}×)"
+        ax.text(kd * 1.35, yi, note, va="center", fontsize=10.5, color=C["text"])
+
+    ax.set_title("PRODIGY 예측 Kd 비교 (기준 대비 배수)", fontsize=14,
+                 fontweight="bold", pad=14, loc="left")
+    ax.legend(handles=[
+        Patch(facecolor=C["blue"], label="변이 전 / 완화 전"),
+        Patch(facecolor=C["blue_l"], hatch="///", edgecolor="white", label="변이 전 / 완화 후"),
+        Patch(facecolor=C["pink"], label="변이 후 / 완화 전"),
+        Patch(facecolor=C["pink_l"], hatch="///", edgecolor="white", label="변이 후 / 완화 후"),
+        Patch(facecolor=C["green"], label="기준 (VapBC20)"),
+    ], loc="upper center", bbox_to_anchor=(0.45, -0.14), frameon=False,
+        fontsize=10, ncol=5, columnspacing=1.4, handlelength=1.6)
+    fig.tight_layout()
+    fig.savefig(out_dir / "PRODIGY_Kd_chart.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+    # ------------------------------------------------------------ 표
+    body = [[r["모델명"], r["변이 여부"].replace(" (", "\n("), r["완화 여부"], r["Kd (단위 표기)"],
+             "1×" if np.isclose(r[fold_col], 1.0) else f"{r[fold_col]:,.1f}×"]
+            for _, r in df.iterrows()]
+    row_colors = [[(C["green_l"] if "baseline" in b[0] else
+                    (C["blue_l"] if b[1] == "변이 전" else C["pink_l"]))] * 5 for b in body]
+    render_table(body, ["모델명", "변이 여부", "완화 여부", "Kd", "기준 대비 배수"],
+                 out_dir / "PRODIGY_Kd_table.png", figsize=(10, 3.4),
+                 col_widths=[0.34, 0.16, 0.14, 0.14, 0.2], cell_colors=row_colors)
+
+    print(f"완료: {out_dir}")
+
+
+if __name__ == "__main__":
+    main()
+
+"""
+pLDDT / ipTM 비교 시각화 (파스텔 스타일)
+
+입력 : pLDDT_ipTM.csv  (스크립트와 같은 폴더, 또는 첫 번째 인자로 경로 지정)
+출력 : figures/pLDDT_ipTM_chart.png, figures/pLDDT_ipTM_table.png
+
+실행 : python plot_plddt_iptm.py
+       python plot_plddt_iptm.py C:\\경로\\pLDDT_ipTM.csv
+"""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib import font_manager
+
+# ------------------------------------------------------------------ 스타일
+C = {
+    "blue": "#A8D0F0", "pink": "#F7B6C8",
+    "blue_l": "#D6E9F8", "pink_l": "#FBDCE5", "gray_l": "#EFEFF4",
+    "header": "#E6DFF5", "row_a": "#FAF8FD", "row_b": "#F1EEF8",
+    "text": "#4A4A5A", "grid": "#E4E4EC",
+    # pLDDT 신뢰도 구간 (AlphaFold 관례: 50 / 70 / 90)
+    "band_low": "#FBE3E3", "band_mid": "#FDF0D5", "band_good": "#FFFADB", "band_top": "#DDF3E4",
+}
+
+
+def setup_style():
+    candidates = ["Malgun Gothic", "AppleGothic", "NanumGothic",
+                  "Noto Sans CJK KR", "Noto Sans KR"]
+    available = {f.name for f in font_manager.fontManager.ttflist}
+    for name in candidates:
+        if name in available:
+            plt.rcParams["font.family"] = name
+            break
+    plt.rcParams.update({
+        "axes.unicode_minus": False,
+        "text.color": C["text"], "axes.labelcolor": C["text"],
+        "xtick.color": C["text"], "ytick.color": C["text"],
+        "axes.edgecolor": C["grid"], "figure.facecolor": "white",
+    })
+
+
+def render_table(cell_text, col_labels, path, figsize, col_widths=None,
+                 cell_colors=None, font_size=11):
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.axis("off")
+    tbl = ax.table(cellText=cell_text, colLabels=col_labels, cellLoc="center",
+                   loc="center", colWidths=col_widths)
+    tbl.auto_set_font_size(False)
+    tbl.set_fontsize(font_size)
+    tbl.scale(1, 2.2)
+    for (r, c), cell in tbl.get_celld().items():
+        cell.set_edgecolor("white")
+        cell.set_linewidth(2)
+        if r == 0:
+            cell.set_facecolor(C["header"])
+            cell.set_text_props(weight="bold", color=C["text"])
+        else:
+            if cell_colors is not None:
+                cell.set_facecolor(cell_colors[r - 1][c])
+            else:
+                cell.set_facecolor(C["row_a"] if r % 2 else C["row_b"])
+            cell.set_text_props(color=C["text"])
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def main():
+    setup_style()
+    here = Path(__file__).resolve().parent
+    csv_path = Path(sys.argv[1]) if len(sys.argv) > 1 else here / "pLDDT_ipTM.csv"
+    out_dir = csv_path.resolve().parent / "figures"
+    out_dir.mkdir(exist_ok=True)
+
+    df = pd.read_csv(csv_path, encoding="utf-8-sig")
+    colors = [C["blue"], C["pink"]] + [C["gray_l"]] * max(0, len(df) - 2)
+    x = np.arange(len(df))
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 5.6),
+                                   gridspec_kw={"width_ratios": [1.5, 1]})
+
+    # ------------------------------------------------ 왼쪽: pLDDT (범위 + 평균)
+    lo = max(0, int((df["pLDDT 최소"].min() - 10) // 10 * 10))
+    hi = 104
+    bands = [(0, 50, C["band_low"], "매우 낮음 (<50)"),
+             (50, 70, C["band_mid"], "낮음 (50–70)"),
+             (70, 90, C["band_good"], "높음 (70–90)"),
+             (90, 100, C["band_top"], "매우 높음 (>90)")]
+    for b0, b1, col, name in bands:
+        if b1 > lo:
+            ax1.axhspan(max(b0, lo), b1, color=col, zorder=0)
+            ax1.text(-0.57, (max(b0, lo) + b1) / 2, name, ha="left",
+                     va="center", fontsize=9, color="#8A8A9A")
+
+    for xi, (_, r) in zip(x, df.iterrows()):
+        ax1.bar(xi, r["pLDDT 최대"] - r["pLDDT 최소"], bottom=r["pLDDT 최소"],
+                width=0.36, color=colors[xi], edgecolor="white", linewidth=2, zorder=3)
+        ax1.scatter(xi, r["pLDDT 평균"], marker="D", s=110, color="white",
+                    edgecolor=C["text"], linewidth=1.6, zorder=5)
+        ax1.text(xi + 0.24, r["pLDDT 평균"], f"평균 {r['pLDDT 평균']:.2f}",
+                 va="center", fontsize=11, fontweight="bold", zorder=6)
+        ax1.text(xi, r["pLDDT 최대"] + 1.0, f"최대 {r['pLDDT 최대']:.2f}",
+                 ha="center", va="bottom", fontsize=10, zorder=6)
+        ax1.text(xi, r["pLDDT 최소"] - 1.0, f"최소 {r['pLDDT 최소']:.2f}",
+                 ha="center", va="top", fontsize=10, zorder=6)
+
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([f"{g}\n{m}" for g, m in zip(df["구분"], df["모델명"])], fontsize=10)
+    ax1.set_xlim(-0.6, len(df) - 0.4)
+    ax1.set_ylim(lo, hi)
+    ax1.set_ylabel("pLDDT", fontsize=11)
+    ax1.set_title("pLDDT  (최소 – 최대 범위, ◇ = 평균)", fontsize=12, loc="left", pad=10)
+    for s in ("top", "right"):
+        ax1.spines[s].set_visible(False)
+
+    # ------------------------------------------------ 오른쪽: ipTM
+    ax2.bar(x, df["ipTM"], width=0.5, color=colors, edgecolor="white", linewidth=2, zorder=3)
+    ax2.axhline(0.8, color="#B9A9DD", linestyle="--", linewidth=1.5, zorder=2)
+    ax2.text(-0.57, 0.81, "0.8 (참고선)", ha="left", va="bottom",
+             fontsize=9, color="#8A7FB0")
+    for xi, v in zip(x, df["ipTM"]):
+        ax2.text(xi, v + 0.015, f"{v:.2f}", ha="center", va="bottom",
+                 fontsize=12, fontweight="bold")
+    ax2.set_xticks(x)
+    ax2.set_xticklabels([g for g in df["구분"]], fontsize=10)
+    ax2.set_xlim(-0.6, len(df) - 0.4)
+    ax2.set_ylim(0, 1.08)
+    ax2.set_ylabel("ipTM", fontsize=11)
+    ax2.set_title("ipTM", fontsize=12, loc="left", pad=10)
+    ax2.grid(axis="y", color=C["grid"], linewidth=1, zorder=0)
+    for s in ("top", "right"):
+        ax2.spines[s].set_visible(False)
+
+    # 변화량 요약 (첫 행 = 변이 전, 둘째 행 = 변이 후)
+    if len(df) >= 2:
+        d_mean = df["pLDDT 평균"].iloc[1] - df["pLDDT 평균"].iloc[0]
+        d_iptm = df["ipTM"].iloc[1] - df["ipTM"].iloc[0]
+        fig.text(0.5, 0.01,
+                 f"변이 후 − 변이 전:  Δ pLDDT 평균 = {d_mean:+.2f}   |   Δ ipTM = {d_iptm:+.2f}",
+                 ha="center", fontsize=11, fontweight="bold")
+
+    fig.suptitle("구조 예측 신뢰도 비교 (pLDDT · ipTM)", fontsize=14,
+                 fontweight="bold", x=0.02, ha="left")
+    fig.tight_layout(rect=(0, 0.05, 1, 0.95))
+    fig.savefig(out_dir / "pLDDT_ipTM_chart.png", dpi=300)
+    plt.close(fig)
+
+    # ------------------------------------------------ 표 (+ 변화량 행)
+    cols = ["pLDDT 최소", "pLDDT 최대", "pLDDT 평균", "ipTM"]
+    body = [[r["구분"], r["모델명"]] + [f"{r[c]:.2f}" for c in cols] for _, r in df.iterrows()]
+    row_colors = [[C["blue_l"]] * 6, [C["pink_l"]] * 6][: len(df)]
+    if len(df) >= 2:
+        delta = [df[c].iloc[1] - df[c].iloc[0] for c in cols]
+        body.append(["Δ (변이 후 − 변이 전)", "—"] + [f"{d:+.2f}" for d in delta])
+        row_colors.append([C["header"]] * 6)
+    render_table(body, ["구분", "모델명"] + cols, out_dir / "pLDDT_ipTM_table.png",
+                 figsize=(11, 2.8), col_widths=[0.2, 0.26, 0.11, 0.11, 0.11, 0.09],
+                 cell_colors=row_colors)
+
+    print(f"완료: {out_dir}")
+
+
+if __name__ == "__main__":
+    main()
+
+"""
+MolProbity 비교 시각화 (파스텔 스타일)
+
+입력 : molprobity_comparison_vs_baseline.csv  (스크립트와 같은 폴더, 또는 첫 번째 인자로 경로 지정)
+출력 : figures/MolProbity_chart.png  (지표별 막대그래프 묶음)
+       figures/MolProbity_table.png  (기준 대비 개선/악화를 색으로 표시한 표)
+
+실행 : python plot_molprobity.py
+       python plot_molprobity.py C:\\경로\\molprobity_comparison_vs_baseline.csv
+"""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib import font_manager
+from matplotlib.patches import Patch
+
+# ------------------------------------------------------------------ 스타일
+C = {
+    "blue": "#A8D0F0", "blue_l": "#D6E9F8",
+    "pink": "#F7B6C8", "pink_l": "#FBDCE5",
+    "green": "#B5E3C4", "green_l": "#DDF3E4",
+    "good": "#CDEFD8", "bad": "#F9D0D8", "same": "#F6F4FA",
+    "header": "#E6DFF5", "text": "#4A4A5A", "grid": "#E4E4EC", "ref": "#9B8EC4",
+}
+
+# (표시 이름, 값 열, Δ 열, 낮을수록 좋은가?)
+METRICS = [
+    ("Clashscore", "Clashscore", "Δ Clashscore (vs 기준)", True),
+    ("MolProbity\nScore", "MolProbity Score", "Δ MolProbity Score (vs 기준)", True),
+    ("Ramachandran\nFavored (%)", "Ramachandran Favored(%)", "Δ Ramachandran Favored(%p)", False),
+    ("Ramachandran\nOutliers (%)", "Ramachandran Outliers(%)", "Δ Ramachandran Outliers(%p)", True),
+    ("Favored\nRotamers (%)", "Favored Rotamers(%)", "Δ Favored Rotamers(%p)", False),
+    ("Rotamer\nOutliers (%)", "Rotamer Outliers(%)", "Δ Rotamer Outliers(%p)", True),
+    ("Bad Bonds\n(%)", "Bad Bonds(%)", "Δ Bad Bonds(%p)", True),
+    ("Bad Angles\n(%)", "Bad Angles(%)", "Δ Bad Angles(%p)", True),
+]
+
+
+def setup_style():
+    candidates = ["Malgun Gothic", "AppleGothic", "NanumGothic",
+                  "Noto Sans CJK KR", "Noto Sans KR"]
+    available = {f.name for f in font_manager.fontManager.ttflist}
+    for name in candidates:
+        if name in available:
+            plt.rcParams["font.family"] = name
+            break
+    plt.rcParams.update({
+        "axes.unicode_minus": False,
+        "text.color": C["text"], "axes.labelcolor": C["text"],
+        "xtick.color": C["text"], "ytick.color": C["text"],
+        "axes.edgecolor": C["grid"], "figure.facecolor": "white",
+    })
+
+
+def short_label(name):
+    if name.startswith("base"):
+        return "기준"
+    name = name.replace("id4_", "")
+    return name.replace("_relaxed", " (relaxed)")
+
+
+def bar_style(name, role):
+    """모델별 색과 빗금: 기준=초록, WT=파랑, 변이=분홍, relaxed=연한 색+빗금"""
+    relaxed = "relaxed" in name and not name.startswith("base")
+    if role == "기준":
+        return C["green"], ""
+    is_mut = "E33Q" in name
+    if is_mut:
+        return (C["pink_l"], "///") if relaxed else (C["pink"], "")
+    return (C["blue_l"], "///") if relaxed else (C["blue"], "")
+
+
+def fmt(v):
+    return f"{v:.2f}".rstrip("0").rstrip(".") if abs(v) < 100 else f"{v:.1f}"
+
+
+def main():
+    setup_style()
+    here = Path(__file__).resolve().parent
+    csv_path = Path(sys.argv[1]) if len(sys.argv) > 1 else here / "molprobity_comparison_vs_baseline.csv"
+    out_dir = csv_path.resolve().parent / "figures"
+    out_dir.mkdir(exist_ok=True)
+
+    df = pd.read_csv(csv_path, encoding="utf-8-sig")
+    base_idx = df.index[df["구분"] == "기준"][0]
+    styles = [bar_style(n, r) for n, r in zip(df["모델명"], df["구분"])]
+    x = np.arange(len(df))
+
+    # ------------------------------------------------ 지표별 막대그래프 (2 x 4)
+    fig, axes = plt.subplots(2, 4, figsize=(15, 7.6))
+    axes = axes.ravel()
+    for ax, (title, col, dcol, lower_better) in zip(axes, METRICS):
+        vals = df[col].to_numpy(dtype=float)
+        top = max(vals.max(), 1e-9)
+        for xi, v, (color, hatch) in zip(x, vals, styles):
+            ax.bar(xi, v, width=0.7, color=color, edgecolor="white", linewidth=1.5, zorder=3)
+            if hatch:
+                ax.bar(xi, v, width=0.7, facecolor="none", edgecolor="white",
+                       hatch=hatch, linewidth=0, zorder=4)
+            ax.text(xi, v + top * 0.03, fmt(v), ha="center", va="bottom", fontsize=9.5, zorder=5)
+        ax.axhline(vals[base_idx], color=C["ref"], linestyle="--", linewidth=1.2, zorder=2)
+        if np.allclose(vals, 0):
+            ax.set_ylim(0, 1)
+            ax.set_yticks([0])
+        elif not lower_better:          # 퍼센트 지표(높을수록 좋음)는 0~100 범위
+            ax.set_ylim(0, 115)
+            ax.set_yticks(range(0, 101, 20))
+        else:
+            ax.set_ylim(0, top * 1.25)
+        ax.set_xticks([])
+        ax.set_title(title + ("  ↓" if lower_better else "  ↑"), fontsize=11, pad=8)
+        ax.grid(axis="y", color=C["grid"], linewidth=1, zorder=0)
+        for s in ("top", "right"):
+            ax.spines[s].set_visible(False)
+        if top == 0 or np.allclose(vals, 0):
+            ax.text(0.5, 0.5, "전 모델 0", transform=ax.transAxes, ha="center",
+                    va="center", fontsize=10, color="#9A9AAA")
+
+    # 8번째 칸이 남지 않으므로 범례는 figure 하단에
+    handles = [Patch(facecolor=c, edgecolor="white", hatch=h, label=short_label(n))
+               for n, (c, h) in zip(df["모델명"], styles)]
+    handles.append(plt.Line2D([0], [0], color=C["ref"], linestyle="--", label="기준 값"))
+    fig.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False, fontsize=10)
+    fig.suptitle("MolProbity 구조 품질 비교  (↓ 낮을수록 좋음 · ↑ 높을수록 좋음)",
+                 fontsize=14, fontweight="bold", x=0.01, ha="left")
+    fig.tight_layout(rect=(0, 0.06, 1, 0.95))
+    fig.savefig(out_dir / "MolProbity_chart.png", dpi=300)
+    plt.close(fig)
+
+    # ------------------------------------------------ 기준 대비 표 (개선=초록, 악화=분홍)
+    header = ["모델명"] + [m[0] for m in METRICS]
+    body, colors = [], []
+    for i, r in df.iterrows():
+        row, crow = [short_label(r["모델명"])], [C["header"] if i == base_idx else "#FAF8FD"]
+        for _, col, dcol, lower_better in METRICS:
+            v, d = r[col], r[dcol]
+            if i == base_idx:
+                row.append(fmt(v))
+                crow.append(C["same"])
+            else:
+                sign = "" if np.isclose(d, 0) else ("+" if d > 0 else "−")
+                row.append(f"{fmt(v)}\n({sign}{fmt(abs(d))})" if sign else f"{fmt(v)}\n(±0)")
+                if np.isclose(d, 0):
+                    crow.append(C["same"])
+                else:
+                    improved = (d < 0) if lower_better else (d > 0)
+                    crow.append(C["good"] if improved else C["bad"])
+        body.append(row)
+        colors.append(crow)
+
+    fig, ax = plt.subplots(figsize=(15, 4.4))
+    ax.axis("off")
+    tbl = ax.table(cellText=body, colLabels=header, cellLoc="center", loc="center",
+                   colWidths=[0.15] + [0.106] * len(METRICS))
+    tbl.auto_set_font_size(False)
+    tbl.set_fontsize(10)
+    tbl.scale(1, 3.0)
+    for (r, c), cell in tbl.get_celld().items():
+        cell.set_edgecolor("white")
+        cell.set_linewidth(2.5)
+        if r == 0:
+            cell.set_facecolor(C["header"])
+            cell.set_text_props(weight="bold", color=C["text"])
+        else:
+            cell.set_facecolor(colors[r - 1][c])
+            cell.set_text_props(color=C["text"])
+    fig.text(0.12, 0.03, "괄호 안은 기준 대비 변화량.  초록 = 기준보다 개선,  분홍 = 기준보다 악화,  회색 = 변화 없음/기준",
+             fontsize=10, color=C["text"])
+    fig.savefig(out_dir / "MolProbity_table.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+    print(f"완료: {out_dir}")
+
+
+if __name__ == "__main__":
+    main()
+
